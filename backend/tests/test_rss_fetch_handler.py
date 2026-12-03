@@ -16,6 +16,10 @@ JOB = {"user_id": "user-id", "content_source_id": "source-id", "url": "https://e
 
 class RssFetchHandlerTests(unittest.TestCase):
     def setUp(self):
+        lookup = patch.object(rss_handler, "DataApiContentSourceHealthRepository")
+        self.lookup = lookup.start().return_value.known_external_ids
+        self.lookup.return_value = set()
+        self.addCleanup(lookup.stop)
         self.environment = patch.dict(os.environ, {"NORMALIZED_CONTENT_ITEMS_QUEUE_URL": "https://sqs.example/normalized"})
         self.environment.start()
         self.addCleanup(self.environment.stop)

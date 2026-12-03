@@ -30,19 +30,26 @@ MESSAGE_FIELDS = {
 
 def handler(event, context):
     batch_item_failures = []
-
-    for record in event.get("Records", []):
-        message_id = record.get("messageId", "unknown")
-        try:
-            item = _content_item_from_record(record)
-            ContentItemRepository().create(item)
-        except (ValueError, ContentSourceOwnershipError) as error:
-            # Permanent errors are deliberately acknowledged. There is no DLQ yet.
-            logger.warning("Content Item message rejected (%s): %s", message_id, error)
-        except Exception:
-            logger.exception("Content Item persistence failed (%s)", message_id)
-            batch_item_failures.append({"itemIdentifier": message_id})
-
+    counts = dict(inserted=0, already_existing=0, rejected=0, failed=0)
+    repository = ContentItemRepository()
+    with repository.batch():
+        for record in event.get("Records", []):
+            message_id = record.get("messageId", "unknown")
+            try:
+                item = _content_item_from_record(record)
+                inserted = repository.create(item)
+                counts["inserted" if inserted else "already_existing"] += 1
+            except (ValueError, ContentSourceOwnershipError):
+                # Permanent errors are deliberately acknowledged. There is no DLQ yet.
+                counts["rejected"] += 1
+                logger.warning("Content Item message rejected (%s)", message_id)
+            except Exception:
+                # Database diagnostics can include SQL parameters/content; omit exception text.
+                counts["failed"] += 1
+                logger.error("Content Item persistence failed (%s)", message_id)
+                batch_item_failures.append({"itemIdentifier": message_id})
+    logger.info("Writer batch: inserted=%s already_existing=%s rejected=%s failed=%s",
+                counts["inserted"], counts["already_existing"], counts["rejected"], counts["failed"])
     return {"batchItemFailures": batch_item_failures}
 
 

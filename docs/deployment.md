@@ -86,6 +86,8 @@ Environment variables include:
 - CORS_ALLOWED_ORIGIN (used when frontend hosting is disabled)
 - ENABLE_FRONTEND_HOSTING
 - ENABLE_DATABASE_BACKEND
+- ENABLE_BACKGROUND_PROCESSING (defaults false)
+- ENABLE_EMBEDDING_REFRESH (defaults false; also requires the background master)
 
 ---
 
@@ -149,8 +151,12 @@ ingestion-prod
 api-prod
 ```
 
-When `ENABLE_DATABASE_BACKEND` is not `true`, the `database-*`, `ingestion-*`,
-and `api-*` stacks are not deployed by the workflow. The `shared-*` stack still
+When `ENABLE_DATABASE_BACKEND` is not `true`, the `database-*` and `api-*` stacks
+are not deployed and no new ingestion stack is created. An existing ingestion
+stack is first reconciled using the current template with both background and
+embedding controls forced false, retaining its existing artifact and database
+parameters. Lookup/deployment failures stop the workflow; an absent ingestion
+stack is the only no-op. The `shared-*` stack still
 deploys, but omits only the Secrets Manager interface VPC endpoint and its
 dedicated endpoint security group.
 
@@ -236,9 +242,30 @@ Bedrock Titan V2. The SHA-keyed artifact is
 `lambda/embedding-refresh/<Git SHA>.zip`; migrations run before ingestion deploys.
 No new VPC endpoint, NAT, queue, or schema migration is needed for the worker.
 
-GitHub Environment variable `ENABLE_EMBEDDING_REFRESH` defaults to `true` and
-maps to ingestion parameter `EnableEmbeddingRefresh`; `false` disables only the
-schedule. `EMBEDDING_REFRESH_MAX_EMBEDDINGS` defaults to `100` and maps to
+GitHub Environment variable `ENABLE_BACKGROUND_PROCESSING` defaults to `false`
+and maps to `EnableBackgroundProcessing`. It gates the Source Dispatch rule,
+RSS Fetch mapping, Writer mapping and embedding schedule. Both schedules and both
+mappings stay in the stack and receive disabled states. An absent setting or the
+string `false` is disabled; no truthiness conversion of a string can enable work.
+Both development and production entry points use this same environment plumbing.
+
+`ENABLE_EMBEDDING_REFRESH` now defaults to `false` and maps to
+`EnableEmbeddingRefresh`. Its schedule runs only when both controls are explicitly
+true; an old embedding value of true cannot override the paused master. Keep both
+GitHub Environment variables false during cost containment. Database/API deployment
+still works with the background master false, and ingestion is deployed rather
+than skipped in that configuration. When the database gate is false, the existing
+ingestion reconciliation described above forces both controls false regardless of
+environment opt-ins. No deployment step enables background work as a side effect.
+
+Direct/operator stack updates must explicitly pass
+`EnableBackgroundProcessing=false EnableEmbeddingRefresh=false` to preserve the
+pause. Template defaults protect creation, while deployment tools may retain
+existing parameter values on update. The workflow always passes both controls.
+The reconciliation path uses existing parameter retention documented by the
+[AWS CLI deploy reference](https://docs.aws.amazon.com/cli/latest/reference/cloudformation/deploy.html).
+
+`EMBEDDING_REFRESH_MAX_EMBEDDINGS` defaults to `100` and maps to
 `EmbeddingRefreshMaxEmbeddings` (1..1000 per invocation). These are independent of
 the API's `RECOMMENDATION_RANKING_MODE`, which still defaults to `baseline`.
 `RESERVE_EMBEDDING_REFRESH_CONCURRENCY` defaults to `false` and maps to
@@ -246,8 +273,18 @@ the API's `RECOMMENDATION_RANKING_MODE`, which still defaults to `baseline`.
 so small-account reservation limits do not prevent creation. Set it to `true`
 only with sufficient regional quota headroom to reserve and cap concurrency at
 one. Do not use reserved concurrency zero as a workaround; that disables execution.
-The existing `ENABLE_DATABASE_BACKEND` gate controls packaging/deployment along
-with the other ingestion resources.
+The existing `ENABLE_DATABASE_BACKEND` gate controls packaging and normal deployment;
+existing-stack pause reconciliation remains active when that gate is disabled.
+
+After a separately approved release, verify Source Dispatch `DISABLED`, embedding
+Scheduler `DISABLED`, and both SQS mappings `Disabled`. Check browsing, actions and
+recommendations, then keep the app closed for 15–20 minutes and verify sustained
+recent `ServerlessDatabaseCapacity=0` using
+`scripts/Get-NrtIdleDatabaseMetrics.ps1` from normal PowerShell. Missing capacity
+datapoints are inconclusive. Do not invoke workers for this idle check or raise the
+minimum ACU. Fixed endpoint, secret-storage and database-storage charges remain.
+Full commands, validation gaps and pre-PR reconciliation with pending slices are in
+[the cost implementation report](features/aws-cost-controls/implementation-report.md).
 
 The worker's scoped role, scheduler role, 14-day log group, bounded asynchronous
 retries, and Errors alarm are defined in `infra/ingestion/ingestion.yaml`.

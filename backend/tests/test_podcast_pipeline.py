@@ -4,6 +4,7 @@ from contextlib import ExitStack
 from io import BytesIO
 import json
 import os
+import re
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -25,6 +26,7 @@ from nrt_backend.lambdas.content_items import handler as items_api
 from nrt_backend.lambdas.recommendations import handler as recommendations_api
 from nrt_backend.lambdas.source_dispatch import handler as dispatch
 from nrt_backend.lambdas.rss_fetch import handler as fetch
+from nrt_backend.lambdas.rss_fetch import source_health as fetch_repository
 from nrt_backend.lambdas.content_item_writer import handler as writer
 
 
@@ -56,12 +58,55 @@ class PodcastPipelinePostgresTests(unittest.TestCase):
                 for revision in reversed(list(scripts.walk_revisions(base="base", head="20261116_0008"))):
                     revision.module.upgrade()
 
-        self.connect = lambda: psycopg.connect(
+        self.connect = lambda **kwargs: psycopg.connect(
             url.replace("postgresql+psycopg://", "postgresql://"), options=f"-c search_path={schema}",
         )
         stack = self.enterContext(ExitStack())
         for module in (sources_repository, items_repository, recommendations_repository, state_repository):
             stack.enter_context(patch.object(module, "connect", side_effect=self.connect))
+        client = Mock()
+
+        def execute_statement(**request):
+            parameters = {param["name"]: param["value"]["stringValue"] for param in request["parameters"]}
+            sql = re.sub(r"(?<!:):(\w+)", r"%(\1)s", request["sql"])
+            with self.connect() as connection:
+                owned, indices = connection.execute(sql, parameters).fetchone()
+            return {"records": [[{"booleanValue": owned}, {"stringValue": indices}]]}
+
+        client.execute_statement.side_effect = execute_statement
+        stack.enter_context(patch.object(fetch_repository, "_rds_data_client", return_value=client))
+        stack.enter_context(patch.dict(os.environ, {
+            "DATABASE_CLUSTER_ARN": "disposable", "DB_SECRET_ARN": "disposable", "DB_NAME": "disposable",
+        }))
+
+    def test_cost_writer_transaction_recovery_and_owned_identity_lookup(self):
+        source_response = sources_api.handler(api_event("POST", body=json.dumps({
+            "name": "Cost test", "url": "https://example.com/cost-feed",
+        })), None)
+        self.assertEqual(source_response["statusCode"], 201)
+        source = json.loads(source_response["body"])
+        payload = {"user_id": "podcast-user", "content_source_id": source["id"],
+                   "external_id": "late-undated", "title": "Original", "url": "https://example.com/item",
+                   "discovered_at": "2026-12-02T12:00:00Z"}
+        item = writer._content_item_from_record({"body": json.dumps(payload)})
+        from dataclasses import replace
+        repo = items_repository.ContentItemRepository()
+        with repo.batch():
+            with self.assertRaises(psycopg.errors.CheckViolation):
+                repo.create(replace(item, duration_minutes=0))
+            self.assertTrue(repo.create(item))
+            self.assertFalse(repo.create(replace(item, title="Changed", content_type="book")))
+            with self.assertRaises(items_repository.ContentSourceOwnershipError):
+                repo.create(replace(item, user_id="other-user"))
+            self.assertTrue(repo.create(replace(item, external_id="another")))
+        lookup = fetch_repository.DataApiContentSourceHealthRepository()
+        self.assertEqual(lookup.known_external_ids(user_id="podcast-user", content_source_id=source["id"],
+                         external_ids=["missing", "another", "late-undated"]), {"another", "late-undated"})
+        with self.assertRaises(fetch_repository.SourceOwnershipError):
+            lookup.known_external_ids(user_id="other-user", content_source_id=source["id"], external_ids=["another"])
+        with self.connect() as connection:
+            self.assertEqual(connection.execute("SELECT title, content_type FROM content_items WHERE external_id = 'late-undated'").fetchone(),
+                             ("Original", "article"))
 
     def test_register_fetch_persist_list_recommend_and_complete_with_duplicate_delivery(self):
         source_response = sources_api.handler(api_event("POST", body=json.dumps({
@@ -88,11 +133,20 @@ class PodcastPipelinePostgresTests(unittest.TestCase):
             for _ in range(2):
                 self.assertEqual(fetch.handler({"Records": [{"messageId": "fetch", "body": job}]}, None), {"batchItemFailures": []})
         self.assertEqual(health.call_count, 2)
+        # Writer has not consumed the first poll yet: at-least-once duplicates remain valid.
         self.assertEqual(normalized.send_message.call_count, 8)
         records = [{"messageId": str(index), "body": call.kwargs["MessageBody"]}
                    for index, call in enumerate(normalized.send_message.call_args_list)]
         for _ in range(2):
             self.assertEqual(writer.handler({"Records": records}, None), {"batchItemFailures": []})
+
+        normalized.reset_mock()
+        with patch.dict(os.environ, {"NORMALIZED_CONTENT_ITEMS_QUEUE_URL": "https://sqs.example/items"}), \
+             patch.object(fetch, "urlopen", side_effect=lambda *args, **kwargs: BytesIO(feed)), \
+             patch.object(fetch, "_record_health"), \
+             patch.object(fetch, "_sqs_client", return_value=normalized):
+            self.assertEqual(fetch.handler({"Records": [{"messageId": "fetch", "body": job}]}, None), {"batchItemFailures": []})
+        normalized.send_message.assert_not_called()
 
         response = items_api.handler(api_event(), None)
         self.assertEqual(response["statusCode"], 200)

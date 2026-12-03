@@ -7,6 +7,10 @@ from nrt_backend.shared import database
 
 
 class DatabaseTests(unittest.TestCase):
+    def setUp(self):
+        database._credential_cache.clear()
+        self.addCleanup(database._credential_cache.clear)
+
     def test_connect_reads_secret_and_opens_postgresql_connection(self):
         secrets_client = Mock()
         secrets_client.get_secret_value.return_value = {

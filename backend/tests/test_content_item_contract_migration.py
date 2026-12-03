@@ -97,7 +97,7 @@ class ContentItemContractPostgresTests(unittest.TestCase):
                     contract_migration().upgrade()
                 self.assertEqual(connection.execute(text("SELECT content_type, duration_minutes FROM content_items")).one(), ("article", None))
 
-            def connect():
+            def connect(**kwargs):
                 return psycopg.connect(url.replace("postgresql+psycopg://", "postgresql://"), options=f"-c search_path={schema}")
 
             # Both old producers and the extended contract use the real Writer and repositories.

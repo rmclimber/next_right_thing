@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from nrt_backend.lambdas.rss_fetch import podcast
-from nrt_backend.lambdas.rss_fetch.source_health import DataApiContentSourceHealthRepository
+from nrt_backend.lambdas.rss_fetch.source_health import DataApiContentSourceHealthRepository, SourceOwnershipError
 
 
 logger = logging.getLogger(__name__)
@@ -34,26 +34,39 @@ def handler(event, context):
     failures = []
     for record in event.get("Records", []):
         message_id = record.get("messageId", "unknown")
+        counts = dict(parsed=0, new=0, duplicate_suppressed=0, published=0, skipped=0, failed=0)
         try:
             job = _job_from_record(record)
             entries = _feed_entries(job["url"])
             _record_health(job, "healthy", None)
             discovered_at = _utc_now()
             items, skipped = _normalized_items(job, entries, discovered_at)
-            _send_items(items)
-            logger.info(
-                "RSS feed processed: content_source_id=%s parsed=%s normalized=%s skipped=%s",
-                job["content_source_id"], len(entries), len(items), skipped,
-            )
-        except (PermanentJobError, PermanentFeedError) as error:
-            if not isinstance(error, PermanentJobError):
+            counts.update(parsed=len(entries), skipped=skipped)
+            unique = {}
+            for item in items:
+                unique.setdefault(item["external_id"], item)
+            known = DataApiContentSourceHealthRepository().known_external_ids(
+                user_id=job["user_id"], content_source_id=job["content_source_id"],
+                external_ids=list(unique),
+            ) if unique else set()
+            new_items = [item for identity, item in unique.items() if identity not in known]
+            counts.update(new=len(new_items), duplicate_suppressed=len(items) - len(new_items))
+            _send_items(new_items, counts=counts)
+        except (PermanentJobError, PermanentFeedError, SourceOwnershipError) as error:
+            counts["failed"] = 1
+            if isinstance(error, PermanentFeedError):
                 _record_health(job, "invalid_feed" if str(error) == "invalid RSS/Atom document" else "fetch_error", str(error))
             logger.warning("RSS fetch acknowledged: message_id=%s category=permanent error=%s", message_id, error)
         except Exception as error:
             if isinstance(error, RetryableFetchError):
                 _record_health(job, "fetch_error", str(error))
-            logger.exception("RSS fetch failed: message_id=%s category=retryable", message_id)
+            counts["failed"] = 1
+            logger.error("RSS fetch failed: message_id=%s category=retryable", message_id)
             failures.append({"itemIdentifier": message_id})
+        finally:
+            logger.info("RSS work: parsed=%s new=%s duplicate_suppressed=%s published=%s skipped=%s failed=%s",
+                        counts["parsed"], counts["new"], counts["duplicate_suppressed"],
+                        counts["published"], counts["skipped"], counts["failed"])
     return {"batchItemFailures": failures}
 
 
@@ -151,13 +164,15 @@ def _published_at(entry):
     return None
 
 
-def _send_items(items):
+def _send_items(items, *, counts=None):
     if not items:
         return
     queue_url = _required_env("NORMALIZED_CONTENT_ITEMS_QUEUE_URL")
     client = _sqs_client()
     for item in items:
         client.send_message(QueueUrl=queue_url, MessageBody=json.dumps(item))
+        if counts is not None:
+            counts["published"] += 1
 
 
 def _record_health(job, status, error):
@@ -172,7 +187,7 @@ def _record_health(job, status, error):
         if not updated:
             logger.warning("RSS source health update skipped: content_source_id=%s", job["content_source_id"])
     except Exception:
-        logger.exception("RSS source health update failed: content_source_id=%s", job["content_source_id"])
+        logger.error("RSS source health update failed: content_source_id=%s", job["content_source_id"])
 
 
 def _bounded_error(error):
