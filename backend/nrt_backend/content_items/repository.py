@@ -1,6 +1,10 @@
 from dataclasses import dataclass
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
+import logging
+
+from psycopg import InterfaceError, OperationalError
 
 from nrt_backend.shared.database import connect
 
@@ -107,10 +111,48 @@ class NewContentItem:
 
 
 class ContentItemRepository:
+    def __init__(self):
+        self._batch_active = False
+        self._connection = None
+        self._connection_attempts = 0
+
+    @contextmanager
+    def batch(self):
+        """Reuse one connection, with at most one replacement, and close before return."""
+        if self._batch_active:
+            raise RuntimeError("Nested Content Item batches are not supported")
+        self._batch_active = True
+        self._connection_attempts = 0
+        try:
+            yield self
+        finally:
+            self._close_batch_connection()
+            self._batch_active = False
+
+    def _close_batch_connection(self):
+        connection, self._connection = self._connection, None
+        if connection is not None:
+            try:
+                connection.close()
+            except Exception:
+                logging.getLogger(__name__).warning("Writer connection close failed")
+
+    def _write_connection(self):
+        if not self._batch_active:
+            return connect()
+        if self._connection is not None and self._connection.closed:
+            self._close_batch_connection()
+        if self._connection is None:
+            if self._connection_attempts >= 2:
+                raise RuntimeError("Writer batch connection budget exhausted")
+            self._connection_attempts += 1
+            self._connection = connect(connect_timeout=5, statement_timeout_ms=5000)
+        return self._connection
+
     def create(self, item: NewContentItem) -> bool:
         """Persist an item and return whether this delivery created a row."""
         now = datetime.now(timezone.utc)
-        connection = connect()
+        connection = self._write_connection()
 
         try:
             with connection.cursor() as cursor:
@@ -144,11 +186,22 @@ class ContentItemRepository:
             return inserted
         except ContentSourceOwnershipError:
             raise
-        except Exception:
-            connection.rollback()
+        except Exception as error:
+            try:
+                connection.rollback()
+            except Exception:
+                if self._batch_active:
+                    self._close_batch_connection()
+            sqlstate = getattr(error, "sqlstate", None)
+            broken = isinstance(error, InterfaceError) or (
+                isinstance(error, OperationalError) and (sqlstate is None or sqlstate.startswith("08"))
+            )
+            if self._batch_active and broken:
+                self._close_batch_connection()
             raise
         finally:
-            connection.close()
+            if not self._batch_active:
+                connection.close()
 
     def list_for_user(self, user_id: str, *, limit=50, filter="all", position=None):
         """Return at most limit owned items and a position when a lookahead exists."""

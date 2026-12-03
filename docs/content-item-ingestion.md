@@ -1,8 +1,8 @@
 # Content Item Ingestion Contract
 
 The `nrt-<environment>-normalized-content-items` SQS queue accepts one JSON
-object per message. The RSS Fetch Lambda is its current producer. Every 120
-minutes, EventBridge invokes the non-VPC Source Dispatch Lambda, which uses the
+object per message. The RSS Fetch Lambda is its current producer. When background
+processing is explicitly enabled, every 120 minutes EventBridge invokes the non-VPC Source Dispatch Lambda, which uses the
 RDS Data API to query active RSS Content Sources and sends one job per source to
 `nrt-<environment>-rss-fetch-jobs`. The non-VPC RSS Fetch Lambda retrieves and
 normalizes RSS/Atom entries, then sends them to this queue.
@@ -83,10 +83,47 @@ by SQS/Lambda.
 The fetch-jobs queue and normalized queue intentionally have no DLQ in this
 milestone. Permanent malformed jobs and non-429 HTTP 4xx feed responses are
 logged and acknowledged. Network failures, HTTP 429/5xx responses, and failures
-to publish normalized items are retried per SQS record. Repeated feed entries
-are expected on every poll: Writer uniqueness on `(content_source_id,
-external_id)` is the idempotency boundary. No feed-state, ETag, or conditional
-fetch optimization exists yet.
+to publish normalized items are retried per SQS record. Fetch removes repeated
+identities within a poll (keeping the first entry's metadata) and looks up
+already-persisted `(content_source_id, external_id)` identities before enqueueing.
+Queries use its existing Data API connection and verify both source and User
+ownership. Each query accepts at most 100 identities and 16 KiB of encoded identity
+JSON, returning small matching ordinals rather than content or IDs. Requests scale
+with feed size; no publication-time, newest-ID or arbitrary entry-count cutoff is used.
+Exceptional identities too large for that request bound still go to Writer, which
+remains the final correctness guard. No feed-state, ETag or conditional GET is used.
+
+An identity is suppressed only after Writer has persisted it. A failed lookup
+retries the source record before publishing anything; an ownership-invalid source
+is acknowledged without publication. Partial SQS publication has no durable marker:
+retry queries persistence again and sends remaining new identities. Writer lag,
+concurrent polls and queue redelivery can still produce duplicates; Writer uniqueness
+on `(content_source_id, external_id)` preserves insert-only metadata. Health updates
+remain secondary telemetry and do not control delivery.
+
+Writer opens connections lazily and reuses one per batch, with at most one
+replacement/open retry. Each record commits separately. Statement errors roll
+back before the next record; broken connections are discarded and a failed item
+is returned in `batchItemFailures`, never replayed internally. Connections close
+before return. Batch connections use five-second connection and statement timeouts.
+Authentication may cause one credential refresh/reconnect within an open attempt;
+other errors do not trigger secret retrieval. The process credential cache expires
+after five minutes and holds at most eight secrets; it never keeps a failed load.
+
+Fetch and Writer log bounded operational counts at INFO in JSON logs: parsed,
+new, duplicate-suppressed, published, skipped and failed for each fetch job;
+inserted, already-existing, rejected and failed for each Writer batch. Fetch
+`failed` is a job outcome, not an item count; `published` counts successful send
+responses before any failure. Database/AWS exception diagnostics, content bodies
+and credentials are omitted. Duplicate successes are distinct from failed writes.
+
+`EnableBackgroundProcessing` defaults false and disables Source Dispatch, embedding
+refresh and both queue mappings. Embedding also requires its separate opt-in.
+Deployment must update disabled states on existing resources, not skip ingestion.
+The API/database deployment gate is independent. See [deployment](deployment.md)
+and [ADR-0010](adr/adr-0010-ingestion-cost-controls.md). Disabling triggers does not
+cancel in-flight work, manual function invocations or external producers. Existing
+queue retention continues; no purge is performed.
 
 ## Source health
 
@@ -110,6 +147,11 @@ does not turn a permanent 4xx feed response into a retry.
 
 ## Manual health refresh
 
+Background work is currently intentionally paused. The command below is for a
+separately approved reactivation/acceptance window only; it queues work and can
+wake Aurora. It does not provide an idle-state check. Both queue consumers must
+be explicitly enabled for the complete path to run.
+
 After deployment, an operator can manually invoke Source Dispatch from their
 normal PowerShell session, replacing `dev` with the deployed environment:
 
@@ -119,5 +161,7 @@ Get-Content -Raw .\source-dispatch-response.json
 ```
 
 This emits one fetch job for each active RSS Content Source. The RSS Fetch
-Lambda then updates its health on the next queue delivery; the response file
-should show a successful dispatch result.
+Lambda then updates its health on the next queue delivery. The handler has no
+result payload, so the response file is empty/JSON null on success. Check the CLI
+invocation metadata for absence of `FunctionError`, then correlate completion
+logs with queue delivery and source health.

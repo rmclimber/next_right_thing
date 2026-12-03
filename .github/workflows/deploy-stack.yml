@@ -28,7 +28,8 @@ jobs:
         ENABLE_DATABASE_BACKEND: ${{ vars.ENABLE_DATABASE_BACKEND }}
         SECRETS_MANAGER_ENDPOINT_MULTI_AZ: ${{ vars.SECRETS_MANAGER_ENDPOINT_MULTI_AZ }}
         RECOMMENDATION_RANKING_MODE: ${{ vars.RECOMMENDATION_RANKING_MODE || 'baseline' }}
-        ENABLE_EMBEDDING_REFRESH: ${{ vars.ENABLE_EMBEDDING_REFRESH || 'true' }}
+        ENABLE_BACKGROUND_PROCESSING: ${{ vars.ENABLE_BACKGROUND_PROCESSING == 'true' && 'true' || 'false' }}
+        ENABLE_EMBEDDING_REFRESH: ${{ vars.ENABLE_EMBEDDING_REFRESH == 'true' && 'true' || 'false' }}
         EMBEDDING_REFRESH_MAX_EMBEDDINGS: ${{ vars.EMBEDDING_REFRESH_MAX_EMBEDDINGS || '100' }}
         RESERVE_EMBEDDING_REFRESH_CONCURRENCY: ${{ vars.RESERVE_EMBEDDING_REFRESH_CONCURRENCY || 'false' }}
 
@@ -49,6 +50,26 @@ jobs:
 
       - name: Verify AWS Identity
         run: aws sts get-caller-identity
+
+      - name: Reconcile Existing Ingestion Pause Without Database Deployment
+        if: ${{ vars.ENABLE_DATABASE_BACKEND != 'true' }}
+        run: |
+          # Do not mistake a skipped database deployment for a background pause.
+          # Describe without a name so an absent stack is a successful empty result;
+          # access/network errors still fail the workflow.
+          INGESTION_STACK_COUNT=$(aws cloudformation describe-stacks \
+            --query "length(Stacks[?StackName=='ingestion-${STACK_SUFFIX}'])" \
+            --output json)
+          if [ "${INGESTION_STACK_COUNT}" = "1" ]; then
+            # Unspecified existing parameters retain their previous values, including
+            # artifact keys and DB settings. Never create a stack on this path.
+            aws cloudformation deploy \
+              --stack-name "ingestion-${STACK_SUFFIX}" \
+              --template-file infra/ingestion/ingestion.yaml \
+              --capabilities CAPABILITY_NAMED_IAM \
+              --parameter-overrides EnableBackgroundProcessing=false EnableEmbeddingRefresh=false \
+              --no-fail-on-empty-changeset
+          fi
 
       - name: Deploy Shared Stack
         run: |
@@ -501,6 +522,7 @@ jobs:
               RssFetchFunctionCodeS3Key="${RSS_FETCH_ARTIFACT_KEY}" \
               EmbeddingRefreshFunctionCodeS3Bucket="${ARTIFACT_BUCKET}" \
               EmbeddingRefreshFunctionCodeS3Key="${EMBEDDING_REFRESH_ARTIFACT_KEY}" \
+              EnableBackgroundProcessing="${ENABLE_BACKGROUND_PROCESSING}" \
               EnableEmbeddingRefresh="${ENABLE_EMBEDDING_REFRESH}" \
               EmbeddingRefreshMaxEmbeddings="${EMBEDDING_REFRESH_MAX_EMBEDDINGS}" \
               ReserveEmbeddingRefreshConcurrency="${RESERVE_EMBEDDING_REFRESH_CONCURRENCY}"

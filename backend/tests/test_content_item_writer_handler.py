@@ -1,6 +1,6 @@
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock as Mock, patch
 
 from nrt_backend.content_items.repository import ContentSourceOwnershipError
 from nrt_backend.lambdas.content_item_writer import handler as writer_handler

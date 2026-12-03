@@ -145,7 +145,7 @@ Source Dispatch Lambda (non-VPC)
 rss-fetch-jobs SQS
     ↓
 RSS Fetch Lambda (outside the VPC)
-    ├── RDS Data API → Aurora Content Sources (source-health update)
+    ├── RDS Data API → Aurora (source-health update and bounded owned-identity lookup)
     └── normalized-content-items SQS
           ↓
     Content Item Writer Lambda (VPC-attached)
@@ -157,10 +157,12 @@ Source Dispatch is a targeted non-VPC exception: it uses the RDS Data API for
 its simple active-RSS-source read, then sends fetch jobs to SQS through
 AWS-managed networking. The Content Item Writer remains VPC-attached and uses
 psycopg with the Aurora endpoint and Secrets Manager credentials. The RSS Fetch
-Lambda has no VPC configuration or database access, so it can reach public
+Lambda has no VPC configuration or direct PostgreSQL connection, so it can reach public
 feeds without a NAT Gateway. RSS Fetch additionally uses the RDS Data API for
 one lightweight, ownership-scoped Content Source health update after each
-fetch/parse outcome; application APIs and Writer database access remain psycopg
+fetch/parse outcome and bounded existing-identity reads before publishing. These
+reads extend its existing Data API path without new resources or permissions
+(ADR-0010); application APIs and Writer database access remain psycopg
 over the VPC. The normalized message contract is documented in
 `docs/content-item-ingestion.md`. `ContentSource.source_type` identifies the
 acquisition mechanism/provider; `ContentItem.content_type` identifies the item
@@ -176,6 +178,19 @@ without new resources or migrations. See ADR-0007 for the shared contract and
 ---
 
 ### Automatic Embedding Refresh
+
+Background invocation is opt-in: `EnableBackgroundProcessing=false` disables
+Source Dispatch, both SQS mappings and embedding refresh while preserving their
+resources. Embedding refresh also requires `EnableEmbeddingRefresh=true`, which
+defaults false. API/database deployment remains independently controlled.
+Deployments reconcile an existing ingestion stack to paused even when database
+deployment is skipped. The scheduled cadences below apply only when enabled.
+
+The shared psycopg helper caches up to eight credential sets per process for
+five minutes, refreshing once on authentication rejection. Writer reuses a
+connection within each batch, commits or rolls back each record independently,
+allows one replacement connection, and closes connections before return so warm
+workers do not hold Aurora awake. No connection pool or new service is added.
 
 Automatic embedding refresh is another targeted non-VPC Data API exception. A
 dedicated Lambda discovers users from existing Content Items and active Goals,

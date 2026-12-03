@@ -70,9 +70,15 @@ Parameters:
     Type: String
     Description: S3 key for the embedding refresh deployment package.
 
+  EnableBackgroundProcessing:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Explicitly enable ingestion schedules and queue consumers; false preserves the operational pause.
+
   EnableEmbeddingRefresh:
     Type: String
-    Default: 'true'
+    Default: 'false'
     AllowedValues: ['true', 'false']
     Description: Enable the two-hour automatic embedding refresh schedule.
 
@@ -90,7 +96,10 @@ Parameters:
     Description: Reserve and cap refresh concurrency at one only when the account has reservation headroom.
 
 Conditions:
-  EmbeddingRefreshEnabled: !Equals [!Ref EnableEmbeddingRefresh, 'true']
+  BackgroundProcessingEnabled: !Equals [!Ref EnableBackgroundProcessing, 'true']
+  EmbeddingRefreshEnabled: !And
+    - !Condition BackgroundProcessingEnabled
+    - !Equals [!Ref EnableEmbeddingRefresh, 'true']
   EmbeddingRefreshConcurrencyReserved: !Equals [!Ref ReserveEmbeddingRefreshConcurrency, 'true']
 
 Resources:
@@ -170,7 +179,7 @@ Resources:
       Name: !Sub "${ProjectName}-${StackSuffix}-source-dispatch"
       Description: Periodically dispatches active RSS Content Sources.
       ScheduleExpression: rate(120 minutes)
-      State: ENABLED
+      State: !If [BackgroundProcessingEnabled, ENABLED, DISABLED]
       Targets:
         - Arn: !GetAtt SourceDispatchFunction.Arn
           Id: SourceDispatch
@@ -236,6 +245,10 @@ Resources:
   RssFetchFunction:
     Type: AWS::Lambda::Function
     Properties:
+      LoggingConfig:
+        LogFormat: JSON
+        ApplicationLogLevel: INFO
+        SystemLogLevel: WARN
       FunctionName: !Sub "${ProjectName}-${StackSuffix}-rss-fetch"
       Runtime: python3.12
       Handler: nrt_backend.lambdas.rss_fetch.handler.handler
@@ -254,6 +267,7 @@ Resources:
   RssFetchEventSourceMapping:
     Type: AWS::Lambda::EventSourceMapping
     Properties:
+      Enabled: !If [BackgroundProcessingEnabled, true, false]
       EventSourceArn: !GetAtt RssFetchJobsQueue.Arn
       FunctionName: !Ref RssFetchFunction
       BatchSize: 5
@@ -315,6 +329,10 @@ Resources:
   ContentItemWriterFunction:
     Type: AWS::Lambda::Function
     Properties:
+      LoggingConfig:
+        LogFormat: JSON
+        ApplicationLogLevel: INFO
+        SystemLogLevel: WARN
       FunctionName: !Sub "${ProjectName}-${StackSuffix}-content-item-writer"
       Runtime: python3.12
       Handler: nrt_backend.lambdas.content_item_writer.handler.handler
@@ -337,6 +355,7 @@ Resources:
   ContentItemWriterEventSourceMapping:
     Type: AWS::Lambda::EventSourceMapping
     Properties:
+      Enabled: !If [BackgroundProcessingEnabled, true, false]
       EventSourceArn: !GetAtt NormalizedContentItemsQueue.Arn
       FunctionName: !Ref ContentItemWriterFunction
       BatchSize: 5
