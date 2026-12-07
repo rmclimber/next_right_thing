@@ -1,5 +1,114 @@
 # Planning decision log
 
+## Cost-first integration and evidence custody — 2026-12-07
+
+- Status: **Cost controls integrated; planning-only commit/PR authorized.** The
+  user chose costs first, authorized commit/PR creation, and subsequently merged
+  [PR #40](https://github.com/rmclimber/next_right_thing/pull/40) by rebase as
+  `2dd8170` on main (original feature commit `d3f616e`). Local main was safely
+  fast-forwarded after preserving five blocking untracked handoff files.
+- Evidence: GitHub PR metadata and the [development workflow/job results](https://github.com/rmclimber/next_right_thing/actions/runs/47837349400)
+  were read as `rmclimber` on 2026-12-07. Development migration, ingestion and API
+  deployment steps succeeded; production was skipped. No deployment was triggered
+  by this documentation work. Post-deployment live trigger/API/idle acceptance and
+  actual savings remain unverified.
+- Validation: on a disposable localhost-only PostgreSQL 17.12 database, cost-only
+  275 tests, costs+Dispatch 298 and all three slices 303 passed with zero skips;
+  all three templates passed cfn-lint. Database removed, app DB unused. This closes
+  the old PostgreSQL test gap, not AWS operational acceptance. See
+  [the validation report](../features/aws-cost-controls/postgresql-validation-2026-12-03.md).
+- Decision: keep background and embedding controls false until separately approved
+  reactivation. Dispatch and time-explanation implementations remain local and
+  uncommitted; refresh them against costs and rerun checks when inputs change.
+  Preserve Dispatch's intended 240-second timeout alongside all pause conditions.
+- Evidence custody: keep the raw billing and CloudTrail exports uncommitted in
+  ignored `dist/local-evidence/aws-cost-controls/2026-12-02/`, with original names
+  and SHA-256 hashes in its local manifest. Do not upload raw exports or remove
+  them during cleanup. Version the summaries in planning documents. Keep the
+  sibling prompts with their future feature PRs and old handoff copies archived.
+- Account preference: use only `rmclimber` for repository authentication. A
+  previous failed PR API request used `rmorrisai`; the successful PR was created
+  as `rmclimber`, and the repository credential username now selects that account.
+- This refresh preserves earlier planning decisions, records their superseding
+  outcomes, and changes only PROJECT_STATUS, this log and the backlog. Commit/push
+  the documentation branch and open its PR; do not merge or deploy. No new
+  implementation session, subagent or feature work is authorized.
+
+## Cost-fix handoff and pending-slice coordination — 2026-12-02
+
+Historical handoff; cost implementation/integration and local PostgreSQL gaps are
+superseded by the December 7 entry above. Sibling ownership boundaries remain.
+
+- Status: user requested a separate cost worktree and implementation prompt;
+  user will launch the implementation session. Created `codex/aws-cost-controls`
+  at `db6c749`, with seeded spec/test plan/prompt and operational scripts.
+- Prioritize deployment-persistent pause, credential/connection overhead and
+  repeated feed work. Keep existing services and deterministic domain identity;
+  significant architecture changes still need an ADR and approval.
+- User explicitly confirms neither December 1 slice deployed. Git status and
+  reports show both local/uncommitted. Source Dispatch overlaps ingestion
+  template/docs/tests; refresh and preserve cost controls plus intended timeout
+  before either PR. Explanations require combined regressions after shared
+  database-helper changes. No sibling edits or automatic merging is authorized.
+- No commit, PR, release or implementation-session launch was performed. Scope,
+  ownership, evidence and pre-PR checklist are in the
+  [handoff](../features/aws-cost-controls/implementation-prompt.md).
+
+## Operating-cost constraint — 2026-12-02
+
+- Containment outcome: the user ran the prepared pause script and returned all
+  four components disabled plus a sustained zero-Aurora-capacity interval.
+  Treat live background work as intentionally paused. Preserve the original
+  settings backup recorded in project status. Reconcile infrastructure before
+  deployment; do not silently restore schedules/consumers during other work.
+
+- Status: **Accepted constraint**, explicit user report that approximately
+  $75/month and a $138 forecast are unacceptable. Numerical budget is pending.
+- Cost containment takes priority over roadmap expansion. Investigate actual
+  usage types before promising savings or choosing a database replacement.
+  Repeated duplicate feed processing is a confirmed code path; its contribution
+  to the bill is not yet verified. Preserve data and required connectivity.
+- No AWS CLI execution from Codex, infrastructure deployment, or implementation
+  session launch is authorized by this investigation. Read-only local review and
+  exact user-run billing commands are the current work.
+
+## Implementation session launch control — 2026-12-01
+
+- Status: **Accepted**, explicit user preference after the initial two launches.
+- Prepare worktrees and implementation prompts when requested, but leave
+  launching implementation sessions to the user. Do not infer launch permission
+  from selecting a slice or asking for parallel-work preparation. Any future
+  agent-launched implementation session requires explicit user instruction.
+- Rationale: the user controls concurrency and token budget. This preference
+  does not request cancellation of the two sessions already started.
+
+## Parallel implementation authorization — 2026-12-01
+
+- Status: **Approved for implementation in separate worktrees/sessions** by
+  explicit user instruction on 2026-12-01. No commit, merge, push or deployment
+  approval is inferred. The primary chat continues planning/progress discussion.
+- Recommend pairing truthful recommendation time explanations with bounded
+  Source Dispatch Aurora resume handling. Baseline `_reason` unconditionally
+  claims time fit; dispatch performs its Data API read without explicit resume
+  handling. The latter's live failure is historical, not newly reproduced.
+- Keep Goal attribution/ranking correction separate from the time-text slice.
+  Keep dispatch retries before SQS sends and within a deliberate execution
+  budget; do not broaden this into semantic refresh or shared retry architecture.
+- Separate recommendation-service and Source Dispatch file ownership allows
+  parallel implementation after selection/specification. One planning owner
+  maintains shared planning files; shared-workflow releases remain coordinated.
+- Baseline: clean `main` at `db6c749`; one registered worktree. Pagination UI
+  follow-ups are committed/integrated; their deployed/manual status is unverified.
+- Evidence, acceptance checks and unresolved wording/budget choices are in
+  [project status](PROJECT_STATUS.md#parallel-implementation-slices) and the
+  [backlog](../features/backlog.md). Initial review did not implement features;
+  the subsequent handoff wrote two implementation prompts and requested two
+  app-managed worktree chats. Startup evidence is tracked in project status.
+- Delegate routine explanation wording and bounded dispatch retry policy to the
+  respective implementers. Dispatch alone owns any narrowly required existing
+  function timeout adjustment and focused infrastructure checks; new resources
+  or significant architectural changes still need approval and an ADR.
+
 ## Pagination control placement follow-up — 2026-11-24
 
 - User requested matching pagination widgets at the top and bottom of the display
@@ -92,8 +201,9 @@ decisions remain in [ADRs](../adr/). Entries do not authorize deployments.
   endpoint, coordinator/private Lambda pair, and event-driven queue complexity.
 - Consequences: separate infrastructure/release review; refresh can run while
   ranking remains baseline. Freshness depends on healthy sweeps and budgets;
-  Aurora wake cost and regional model access need verification. Current schedule
-  default is enabled and must be considered explicitly at rollout.
+  Aurora wake cost and regional model access need verification. The proposal
+  originally enabled the schedule by default; integrated cost controls now make
+  both background and embedding controls default false (ADR-0010).
 - Details/cost scenarios: [ADR-0009](../adr/adr-0009-automatic-embedding-refresh-proposal.md).
   Cost figures there are historical proposal estimates, not current verified pricing.
 
@@ -133,7 +243,8 @@ decisions remain in [ADRs](../adr/). Entries do not authorize deployments.
 - Date: 2026-11-24.
 - Status: **Accepted by explicit user instruction**. Original pagination is
   integrated as `2498a3e` and deployed per user; the UI follow-up is authorized
-  directly on main but remains uncommitted and undeployed.
+  directly on main at that time. The follow-ups were later committed as `555ca6a`
+  and `db6c749`; the earlier local/uncommitted status is superseded.
 - Decision: replace large Next/Previous text buttons with compact chevron buttons,
   preserving accessible names, hover labels and loading/final-page disabling.
   Expose 10/25/50/100 items per page, default 50, through the existing API limit.
@@ -147,7 +258,8 @@ decisions remain in [ADRs](../adr/). Entries do not authorize deployments.
   then unregister worktrees and remove 28 integrated/equivalent local branches.
   Keep the planning stash, backup branch and `content/multiple_types` with its
   two unmatched patches. Remote branches remain untouched.
-- Consequences: main is the only active checkout; recovery material remains local
+- Consequences at cleanup time: main was the only active checkout; recovery
+  material remains local
   in ignored `dist/git-cleanup-backup-2026-11-24/`. Neither deployment reports nor
   patch equivalence establish real DB/manual acceptance. No commit or push is
   authorized for the current documentation/UI update.

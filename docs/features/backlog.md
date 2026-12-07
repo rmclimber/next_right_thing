@@ -1,6 +1,35 @@
 # Feature Backlog
 
+Updated 2026-12-07, America/Los_Angeles; integration baseline `2dd8170`.
+Current evidence and release boundaries are in [project status](../planning/PROJECT_STATUS.md).
+
 ## Next
+
+### P0 — AWS cost controls: live acceptance and budget
+
+- Implemented/integrated: [PR #40](https://github.com/rmclimber/next_right_thing/pull/40)
+  merged on 2026-12-07 as `2dd8170` (feature commit `d3f616e`). Default-false
+  background/embedding controls, bounded credential cache, Writer batch reuse and
+  pre-publication duplicate suppression are on main. The implementation handoff
+  is complete; do not reopen these as unimplemented tasks.
+- Deployment: the [automatic development workflow](https://github.com/rmclimber/next_right_thing/actions/runs/47837349400)
+  succeeded, including ingestion/API deployment; production was skipped. This
+  refresh performs no deployment. Live states and actual savings need acceptance.
+- Local validation complete: PostgreSQL 17.12 cost-only 275, costs+Dispatch 298,
+  all-three 303 passed, zero skips; cfn-lint passed for every copy. The test DB
+  was isolated/removed and the app DB unused. See [validation evidence](aws-cost-controls/postgresql-validation-2026-12-03.md).
+- Remaining: independently verify both schedules and both mappings disabled after
+  deployment, existing API behavior and sustained zero idle Aurora capacity.
+  Compare daily actual requests/costs after billing settles. Keep both background
+  controls false; agree an operating ceiling and refresh cadence before any
+  separately approved reactivation. Fixed endpoint/storage costs remain.
+- User's original concern: $75.60 November bill and $138 forecast were unacceptable.
+  The verified zero-capacity pause was observed December 2, not a fresh current
+  measurement. No measured dollar savings or forecast resolution is claimed.
+- [Specification](aws-cost-controls/spec.md), [test plan](aws-cost-controls/test-plan.md),
+  [compatibility review](aws-cost-controls/compatibility-review-2026-12-03.md).
+  Source Dispatch/time explanations remain separate pending slices below; their
+  compatibility copies were tested but their code was not integrated by costs.
 
 ### P0 — Close podcast and semantic track acceptance
 
@@ -8,21 +37,24 @@
 - Update (2026-11-20): semantic slice is deployed but not operational due to AWS
   throttling, per user. Do not troubleshoot it in the pagination session. Closing
   its operational acceptance is not a prerequisite for pagination implementation.
-- Progress (2026-11-19): user confirms podcast feed now shows Healthy and reports
+- Historical progress (2026-11-19): user confirms podcast feed now shows Healthy and reports
   an episode recommendation; full playback/disposition/idempotency acceptance
   remains incomplete. Semantic work is committed as `63ddedf` on
-  `codex/semantic-relevance`; PR preparation is user-reported, review pending.
+  `codex/semantic-relevance` at that time. Semantic work is now integrated on main
+  as `aef6c55`; runtime recovery and full acceptance remain unverified.
 - Objective/value: complete discovery/relevance acceptance while independent,
   bounded work such as pagination can proceed in parallel.
 - Scope: review the complete semantic diff, PostgreSQL integration, combined
   regression checks, podcast manual acceptance, real semantic evaluation and
   separately approved integration/deployment. No new ranking architecture.
-- Dependencies: coordinate primary-worktree ownership; disposable PostgreSQL;
-  approved release and model access for live checks.
+- Dependencies: local PostgreSQL coverage passed December 3; retain it when code
+  changes. Coordinate ownership and obtain separate release/model-access approval
+  for live checks.
 - Observed runtime issue (2026-11-19): user-run Source Dispatch failed before
   queuing jobs with `DatabaseResumingException`. Retry after Aurora wakes for
   immediate diagnosis; propose bounded resume handling and a regression test
-  before declaring cold-start dispatch reliable. No implementation authorized.
+  before declaring cold-start dispatch reliable. The separately approved local
+  resume implementation is now pending refresh/PR as described below.
 - Acceptance: exact reviewed commits and test results recorded; podcast release
   and manual status explicit; baseline fallback/soft duration preserved; real
   labeled evaluation informs a separate shadow/semantic activation decision.
@@ -42,15 +74,17 @@
 - Additional user-selected follow-up: matching controls above/below the list and
   numbered links to visited pages plus the next cursor-backed page. Numbered
   jumps reuse known positions, without a total count or backend extension.
-  Commit/push to main authorized 2026-11-24; deployment remains unverified.
+  Committed/integrated as `db6c749`, confirmed 2026-12-01; deployment remains unverified.
   Follow-up results are in the report.
 - Verification: original backend 241 tests, seven PostgreSQL skips; web 39 tests,
-  TypeScript and static build passed. Real DB and full manual acceptance remain
-  outstanding; see [report](content-items-pagination/implementation-report.md)
+  TypeScript and static build passed. Real PostgreSQL pagination/ownership
+  tests passed with zero skips in the December 3 cost compatibility runs; full
+  manual/device acceptance remains outstanding; see [report](content-items-pagination/implementation-report.md)
   for follow-up results and [test plan](content-items-pagination/test-plan.md).
 - The feature worktree was archived/unregistered and its local branch deleted
-  during authorized 2026-11-24 cleanup. Main is the sole active checkout. Recovery
-  details and the two unmatched patches retained on `content/multiple_types`
+  during authorized 2026-11-24 cleanup. Four worktrees are now registered; see
+  project status. Recovery details and the two unmatched patches retained on
+  `content/multiple_types`
   are recorded in [project status](../planning/PROJECT_STATUS.md).
 - [Specification](content-items-pagination/spec.md); the original
   [implementation prompt](content-items-pagination/implementation-prompt.md)
@@ -58,7 +92,10 @@
 
 ### P1 — Trustworthy recommendation explanations
 
-- Status: proposed; not approved for implementation.
+- Status: time-explanation subset implemented locally and uncommitted in its
+  December 1 worktree; refresh/PR and release remain separately authorized. The
+  all-three compatibility copy passed 303 tests with zero skips. Goal attribution
+  remains a separate proposal; this fix does not change ranking.
 - Objective/value: let users trust claims about time fit and Goal relevance.
 - Scope: correct baseline explanations that currently say an over-window item
   “fits”; show actual estimated/available time using existing response fields.
@@ -70,8 +107,11 @@
   cause, not a confirmed diagnosis. Semantic mode chooses maximum similarity
   without a calibrated attribution threshold and remains opt-in/fallback-capable;
   PR merge alone does not establish this example is fixed.
-- Dependencies: settle semantic integration or explicitly assign ownership of
-  shared `recommendations/service.py`; agree final wording in a small spec.
+- Dependencies: refresh the existing implementation against integrated costs,
+  retain recommendation/semantic fallback tests and include the owner's
+  `docs/api-contracts.md` example follow-up in its PR. No live embeddings are
+  required for the time-text subset. Reproducing and correcting Goal attribution
+  is a separate follow-up, not part of that subset.
 - Acceptance: fitting, slightly over-window and substantially over-window items
   get truthful new explanations; over-window items can still win; known/unknown
   duration and legacy actions retain their behavior; deterministic tests cover
@@ -80,6 +120,34 @@
   texts and evaluate baseline/shadow/semantic outcomes. Do not confidently name
   an unrelated Goal on weak evidence. Agree evidence/wording policy in the spec;
   any ranking correction is explicit, separately scoped and regression-tested.
+
+### P1 — Source Dispatch Aurora resume handling
+
+- Status: implemented locally and uncommitted in its December 1 worktree. The
+  costs+Dispatch copy passed 298 tests with zero skips and cfn-lint; refresh/PR
+  and release remain separately authorized.
+- Objective/value: avoid losing a dispatch attempt solely because Aurora is
+  resuming, while keeping terminal failures visible.
+- Evidence: historical user-reported `DatabaseResumingException` before any
+  jobs were queued; current dispatch repository makes one explicit Data API
+  call without resume handling. A live reproduction has not been obtained.
+- Scope: bounded retry of the source read before SQS sends, preserving active
+  RSS filtering, ownership/job contract and existing SQS failure behavior.
+  Use the existing Data API architecture; no new queue, schedule or dependency.
+- Implemented local policy: at most three reads for DatabaseResumingException,
+  5/10-second waits, explicit SDK timeouts and a dispatch reserve; intended
+  function timeout 240 seconds. Cost-only main still has 60 seconds. Refresh the
+  template by retaining both the 240-second budget and all pause conditions.
+  Preserve separate ownership; do not couple Dispatch to recommendation code.
+- Acceptance: resume then success sends expected jobs; exhaustion/permanent
+  failure sends none and surfaces failure; deadline handling is bounded; warm
+  success, empty source list and SQS failure retain their behavior. Add behavioral
+  regression coverage, then separately verify recovery/delivery after an approved
+  release. Preserve existing duplicate-delivery/idempotent ingestion semantics;
+  do not claim exactly-once dispatch.
+- Parallelism: own `backend/nrt_backend/lambdas/source_dispatch/`, its two test
+  modules and focused feature/ingestion docs. Coordinate infrastructure changes
+  if the budget cannot fit; keep shared planning/deployment edits with one owner.
 
 ## Soon
 
