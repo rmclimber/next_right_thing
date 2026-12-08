@@ -161,7 +161,7 @@ Resources:
       FunctionName: !Sub "${ProjectName}-${StackSuffix}-source-dispatch"
       Runtime: python3.12
       Handler: nrt_backend.lambdas.source_dispatch.handler.handler
-      Timeout: 60
+      Timeout: 240
       Role: !GetAtt SourceDispatchFunctionRole.Arn
       Environment:
         Variables:
