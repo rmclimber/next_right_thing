@@ -83,12 +83,15 @@ class RecommendationService:
 
 def _reason(scored, available_minutes: int, *, semantic_used=False) -> str:
     recency_prefix = "Recent item" if scored.recency_score >= 0.7 else "Content item"
+    duration = scored.candidate.estimated_duration_minutes
+    time_details = f"Estimated duration: {duration} minutes; available: {available_minutes} minutes."
     if semantic_used:
         goal = f' using similarity to your goal "{scored.matching_goal_title}"' if scored.matching_goal_title else " using semantic ranking"
-        return f"{recency_prefix} selected{goal}. Estimated duration: {scored.candidate.estimated_duration_minutes} minutes; available: {available_minutes} minutes."
+        return f"{recency_prefix} selected{goal}. {time_details}"
+    time_fit = "fits" if duration <= available_minutes else "exceeds"
     if scored.matching_goal_title:
-        return f'{recency_prefix} that matches your goal "{scored.matching_goal_title}" and fits your {available_minutes}-minute window.'
-    return f"{recency_prefix} that fits your {available_minutes}-minute window."
+        return f'{recency_prefix} that matches your goal "{scored.matching_goal_title}" and {time_fit} your {available_minutes}-minute window. {time_details}'
+    return f"{recency_prefix} that {time_fit} your {available_minutes}-minute window. {time_details}"
 
 
 def _response(event_id: str, candidate, reason: str) -> dict:

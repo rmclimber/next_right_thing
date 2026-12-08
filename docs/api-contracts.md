@@ -71,7 +71,7 @@ Success response: `200 OK`
       }
     },
     "estimated_duration_minutes": 5,
-    "reason": "Recent item that fits your 20-minute window."
+    "reason": "Recent item that fits your 20-minute window. Estimated duration: 5 minutes; available: 20 minutes."
   }
 }
 ```
@@ -83,6 +83,12 @@ for rollout compatibility. `content_item.content_type` uses the Content Item
 type values below. `estimated_duration_minutes` prefers known item duration,
 otherwise the existing deterministic summary estimate. No type-specific fields
 are added to the recommendation object.
+
+New reasons state the resolved estimated duration and available time. Baseline
+reasons claim fit only when the estimate is at or below the window; otherwise
+they describe it as exceeding the window. Over-window Content Items remain
+eligible under the existing soft duration score. Historical event reasons are
+unchanged.
 
 When the authenticated user has no Content Items, the endpoint returns `200 OK`
 with `{ "recommendation": null }` and does not create a Recommendation Event.
