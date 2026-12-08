@@ -160,6 +160,77 @@ class SemanticServiceTests(unittest.TestCase):
         return RecommendationService(self.repository, clock=lambda: NOW, ranking_mode=mode,
                                      embedding_repository=self.embeddings).recommend_next("user", minutes)
 
+    def test_shadow_and_semantic_fallback_keep_truthful_baseline_at_time_boundaries(self):
+        for duration, score in ((5, 0.5875), (10, 0.65), (11, 0.4625), (40, 0.40)):
+            for matching_goal in (False, True):
+                with self.subTest(duration=duration, matching_goal=matching_goal):
+                    self.setUp()
+                    self.goals[0]["title"] = "Bayesian statistics"
+                    self.items[0]["title"] = "Bayesian statistics" if matching_goal else "Clinical practice"
+                    for content in self.items:
+                        content.update(content_type="podcast_episode", duration_minutes=duration)
+                    self.embeddings.load.return_value = cache_for(self.items, self.goals)
+                    baseline = self.recommend("baseline", minutes=10)
+                    self.assertEqual(baseline["content_item"]["id"], "a")
+                    self.assertEqual(baseline["estimated_duration_minutes"], duration)
+                    self.assertIn(f"Estimated duration: {duration} minutes; available: 10 minutes.", baseline["reason"])
+                    if duration <= 10:
+                        self.assertIn("fits your 10-minute window", baseline["reason"])
+                    else:
+                        self.assertIn("exceeds your 10-minute window", baseline["reason"])
+                        self.assertNotIn("fits", baseline["reason"])
+                    self.assertEqual('matches your goal "Bayesian statistics"' in baseline["reason"], matching_goal)
+                    baseline_event = self.repository.create_event.call_args
+                    self.assertAlmostEqual(baseline_event.args[3], score + (0.35 if matching_goal else 0))
+
+                    self.repository.create_event.reset_mock()
+                    with self.assertLogs("nrt_backend.recommendations.service", level="INFO") as logs:
+                        self.assertEqual(self.recommend("shadow", minutes=10), baseline)
+                    self.assertIn("semantic_top=['b', 'a']", " ".join(logs.output))
+                    self.repository.create_event.assert_called_once_with(*baseline_event.args)
+
+                    for failure in ("missing", "cache_error"):
+                        with self.subTest(failure=failure):
+                            self.repository.create_event.reset_mock()
+                            self.embeddings.load.return_value = {}
+                            self.embeddings.load.side_effect = RuntimeError("cache unavailable") if failure == "cache_error" else None
+                            self.assertEqual(self.recommend("semantic", minutes=10), baseline)
+                            self.repository.create_event.assert_called_once_with(*baseline_event.args)
+                            self.assertEqual(self.repository.create_event.call_args.args[4], baseline["reason"])
+
+    def test_semantic_time_boundaries_preserve_similarity_duration_score_and_event(self):
+        for duration, score in ((5, 0.5875), (10, 0.65), (11, 0.4625), (40, 0.40), (None, 0.40)):
+            for matching_goal in (False, True):
+                with self.subTest(duration=duration, matching_goal=matching_goal):
+                    self.setUp()
+                    selected = self.items[1]
+                    selected.update(content_type="podcast_episode", duration_minutes=duration,
+                                    embedding=vector() if matching_goal else vector(-1, 0))
+                    self.repository.list_recent_content_items.return_value = [selected]
+                    self.embeddings.load.return_value = cache_for([selected], self.goals)
+                    available = 1 if duration is None else 10
+                    resolved_duration = 5 if duration is None else duration
+
+                    result = self.recommend(minutes=available)
+
+                    self.assertEqual(result["content_item"]["id"], "b")
+                    self.assertEqual(result["estimated_duration_minutes"], resolved_duration)
+                    self.assertEqual(result["action_type"], "consume_content_item")
+                    self.assertIn(f"Estimated duration: {resolved_duration} minutes; available: {available} minutes.", result["reason"])
+                    if matching_goal:
+                        self.assertIn('similarity to your goal "Learn Bayesian statistics"', result["reason"])
+                    else:
+                        self.assertIn("using semantic ranking", result["reason"])
+                        self.assertNotIn("your goal", result["reason"])
+                    self.assertNotIn("fits", result["reason"])
+                    self.repository.create_event.assert_called_once()
+                    event = self.repository.create_event.call_args.args
+                    self.assertEqual((event[1].content_item_id, event[1].estimated_duration_minutes, event[2]),
+                                     ("b", resolved_duration, available))
+                    self.assertAlmostEqual(event[3], score + (0.35 if matching_goal else 0))
+                    self.assertEqual(event[4], result["reason"])
+                    self.assertEqual(selected["duration_minutes"], duration)
+
     def test_semantics_changes_winner_and_explanation_but_not_contract(self):
         result = self.recommend()
         self.assertEqual(result["content_item"]["id"], "b")
