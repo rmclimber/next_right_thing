@@ -11,11 +11,14 @@ logger = logging.getLogger(__name__)
 
 def handler(event, context):
     queue_url = _required_env("FETCH_JOBS_QUEUE_URL")
-    sources = DataApiContentSourceRepository().list_active_rss_sources()
+    remaining_time_ms = getattr(context, "get_remaining_time_in_millis", None)
+    sources = DataApiContentSourceRepository(
+        remaining_time_ms=remaining_time_ms if callable(remaining_time_ms) else None,
+    ).list_active_rss_sources()
 
     logger.warning("Initializing SQS client for dispatching RSS fetch jobs")
     client = _sqs_client()
-    
+
     logger.warning("Dispatching %s RSS fetch jobs to SQS queue: %s", len(sources), queue_url)
     sent_count = 0
     for source in sources:

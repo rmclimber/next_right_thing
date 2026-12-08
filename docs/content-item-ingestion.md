@@ -152,16 +152,46 @@ separately approved reactivation/acceptance window only; it queues work and can
 wake Aurora. It does not provide an idle-state check. Both queue consumers must
 be explicitly enabled for the complete path to run.
 
+Source Dispatch retries only `DatabaseResumingException` from its active RSS
+Content Source read: at most three Data API calls, with waits of 5 and 10 seconds
+(15 seconds maximum deliberate sleep). Its Data API client explicitly uses a
+2-second connection timeout, 60-second socket read timeout (above the service's
+45-second statement timeout), standard retry mode, and one total SDK attempt
+per call. Other errors and final resume failures propagate immediately. The
+default statement cancellation on Data API timeout remains in effect.
+
+The existing Source Dispatch function timeout is 240 seconds: three 62-second
+call allowances + 15 seconds backoff + 30 seconds reserved for SQS + 9 seconds
+overhead. A local monotonic read deadline is 210 seconds. Before each read and
+sleep, the repository requires enough time for the next full call (including
+the proposed sleep) and, when Lambda timing is available, the 30-second reserve.
+It rechecks time after sleep and after validating all rows. Contexts without
+Lambda timing use the local deadline. Budget exhaustion raises an error.
+Admission checks cannot interrupt an in-flight request, and the SQS reserve does
+not guarantee completion for arbitrary source counts or slow SQS calls.
+
+The entire source response is validated before any jobs are sent. Missing
+`records`, malformed rows/fields and missing configuration fail visibly; only
+an explicit empty records list means there are no jobs. Retry messages include
+only attempt/delay, not provider error bodies. SQS errors still propagate and
+never restart the read/send loop inside the handler. A later invocation or
+external retry may duplicate fetch jobs; existing Writer uniqueness remains the
+idempotency boundary. See the [resume specification](features/source-dispatch-resume/spec.md)
+and [test plan](features/source-dispatch-resume/test-plan.md) for deadline policy
+and separate post-release waking-cluster and queue-delivery acceptance.
+
 After deployment, an operator can manually invoke Source Dispatch from their
 normal PowerShell session, replacing `dev` with the deployed environment:
 
 ```powershell
-aws lambda invoke --function-name nrt-dev-source-dispatch --cli-binary-format raw-in-base64-out --payload '{}' source-dispatch-response.json
+aws lambda invoke --function-name nrt-dev-source-dispatch --cli-read-timeout 260 --cli-binary-format raw-in-base64-out --payload '{}' source-dispatch-response.json
 Get-Content -Raw .\source-dispatch-response.json
 ```
 
 This emits one fetch job for each active RSS Content Source. The RSS Fetch
-Lambda then updates its health on the next queue delivery. The handler has no
-result payload, so the response file is empty/JSON null on success. Check the CLI
-invocation metadata for absence of `FunctionError`, then correlate completion
-logs with queue delivery and source health.
+Lambda then updates its health on the next queue delivery; the response file
+is empty/JSON null on success because the handler has no result payload. Check
+the CLI invocation metadata for absence of `FunctionError`, and correlate the
+completion/source count in CloudWatch with queue delivery and source health.
+A local mocked recovery test or a warm invocation does not establish live
+Aurora resume behavior. No AWS CLI operation is performed by Codex.

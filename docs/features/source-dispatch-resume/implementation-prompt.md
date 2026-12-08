@@ -1,0 +1,37 @@
+# Implementation handoff: Source Dispatch Aurora resume handling
+
+You are one of two user-authorized implementation sessions for Next Right Thing. Implement this slice in the separate worktree assigned to this chat, through local verification and an implementation report. The user explicitly asked for these two implementations to proceed in parallel on 2026-12-01.
+
+Read AGENTS.md, docs/vision.md, docs/domain-model.md, docs/architecture.md, then relevant feature documents and ENGINEERING.md before significant changes. Respect their precedence. Produce a short implementation plan, identify real ambiguities, and carry out the smallest coherent change. Routine wording/configuration choices below are delegated to you; significant architecture or product scope changes require approval and an ADR.
+
+Run git status --short --branch, git worktree list and git log -1 before edits. Expected integrated baseline is db6c7497f8e116287771229707ada989521aa29c (or a descendant). If the worktree has an unexpected base or another session's changes, report it before altering them. The primary checkout C:/data/rick/projects/next_right_thing contains uncommitted planner-owned files; do not edit, stage, move, clean, or switch it. Its docs/planning/PROJECT_STATUS.md and DECISIONS.md can be read for current coordination context; your checkout may contain older copies.
+
+Implement only within your assigned worktree. Do not commit, merge, push, create a PR, deploy, or migrate an application database without separate user approval. Do not execute AWS CLI commands from Codex. If AWS evidence is needed, give exact commands for the user's normal PowerShell and specify the output needed. Avoid live cloud calls for local tests.
+
+One other session owns the other slice. Do not edit shared docs/planning files, docs/features/backlog.md, AGENTS.md, global design documents, dependencies/lockfiles or deployment workflows. No extra agent delegation is needed. Keep feature-specific spec.md, test-plan.md and implementation-report.md in your own feature directory. Copy this implementation prompt from the primary checkout to the same relative location in your worktree before editing it, so your change set retains its handoff. Only your assigned feature directory may be copied; do not copy shared planning changes.
+
+Use the existing Python environment if available, without modifying its installation or editable-package registration shared by other sessions. Set process-local PYTHONPATH to this worktree's backend and verify the imported module resolves here. Otherwise create a worktree-local environment using existing declared dependencies. Never print credentials or connection strings. PostgreSQL integration tests require an explicitly confirmed disposable NRT_TEST_DATABASE_URL; do not infer authorization from an application DB configuration. Record unavailable integration checks as skipped/unverified.
+
+Finish with changed files, behavior, exact verification/results, unresolved risks and manual acceptance instructions. Distinguish implemented locally, committed/integrated, deployed and manually validated. Leave all changes uncommitted for review.
+
+## Objective and ownership
+
+Handle the historically reported DatabaseResumingException while reading active RSS Content Sources, so a transient Aurora wake-up does not immediately abandon dispatch. Today's live reproduction is unverified. Deliver bounded deterministic retry behavior before any SQS sends, and keep exhausted/permanent failures visible.
+
+Own backend/nrt_backend/lambdas/source_dispatch/, backend/tests/test_source_dispatch_repository.py, backend/tests/test_source_dispatch_handler.py, docs/features/source-dispatch-resume/ and docs/content-item-ingestion.md. You alone may make a narrowly required change to the existing SourceDispatchFunction timeout in infra/ingestion/ingestion.yaml and focused infrastructure regression assertions if a defensible budget needs it. No unrelated resources, schedule changes, new queue, permissions, network, deployment workflow or shared retry framework.
+
+Read ADR-0005, docs/content-item-ingestion.md, dispatch code/tests, the existing SourceDispatchFunction and schedule, relevant infrastructure tests, and recommendations/data_api_embeddings.py plus its retry tests as reference only. Do not import recommendation-specific code or modify the embedding worker. The other session owns recommendation reason generation/tests and its separate feature directory.
+
+## Policy and execution budget
+
+Write a focused spec and Given/When/Then test plan, including explicit attempt, backoff, retryable-error, SDK retry/timeout and deadline policies. At minimum retry DatabaseResumingException; avoid broadening to arbitrary exceptions. Make permanent errors, malformed responses and missing configuration fail visibly. Reuse existing error-shape conventions and deterministic injected/test-patched clock/sleep behavior.
+
+The existing Lambda timeout is 60 seconds. Analyze the full budget: SDK connection/read timeout, SDK retries, server statement timeout, backoff, and a reserve for SQS sends. Do not blindly copy the embedding worker's five-minute/90-second budget or shorten a socket timeout below the server statement timeout just to force arithmetic to fit. Make the smallest justified existing-function timeout/configuration adjustment if needed, with no new infrastructure abstraction. These routine bounded policy/configuration choices are delegated; state the arithmetic in the spec and implementation report. If you discover a need for a new service, schedule, persistent retry mechanism or architectural change, stop that expansion and request approval while completing independent local work.
+
+Check remaining Lambda time before sleeping or starting further read work where context supports it; budget exhaustion must fail, not masquerade as an empty source list. Keep local/unit contexts without Lambda methods handled deliberately. Configure SDK retries deliberately so nested retry loops do not defeat the attempt budget. Validate all source records before sending any jobs. Do not restart the entire handler after a send, retry partial SQS dispatch as a whole, or claim exactly-once delivery. Preserve existing active-RSS query semantics, ownership fields, fetch-job JSON, no-source behavior and SQS failure propagation. Existing downstream insert-only/idempotent ingestion remains unchanged.
+
+## Behavioral verification and reporting
+
+Test resume then success, repeated resume to exhaustion, permanent failure with no retry, insufficient remaining time before retry/call, bounded sleep and client configuration, malformed response, no active sources, warm success and SQS failure. Verify no SQS jobs are sent before a complete successful read, and recovery dispatches the expected jobs once per source in that handler attempt. Include deadline exhaustion without real sleeps and no cloud credentials.
+
+Run targeted dispatch tests and affected infrastructure tests, then the backend suite once if feasible. Run cfn-lint on ingestion if infrastructure changed and the tool is available; report missing checks rather than claiming success. Run git diff --check. Update ingestion operational documentation with exact new policy and failure semantics, plus feature spec/test plan and implementation report. Include separate post-release acceptance steps for a waking cluster and queue delivery; local mocks do not prove live Aurora behavior. No live invocation or deployment is authorized here.
