@@ -105,7 +105,15 @@ Writer opens connections lazily and reuses one per batch, with at most one
 replacement/open retry. Each record commits separately. Statement errors roll
 back before the next record; broken connections are discarded and a failed item
 is returned in `batchItemFailures`, never replayed internally. Connections close
-before return. Batch connections use five-second connection and statement timeouts.
+before return. Batch connections use a 20-second connection timeout and a
+five-second statement timeout. The Writer admits a connection/credential attempt
+only with at least 35 seconds of Lambda time remaining and checks again after
+credential retrieval and before each authentication-refresh connection attempt.
+It requires 10 seconds before SQL, and returns the current and remaining records
+as partial failures when budget is insufficient. Local calls with no Lambda
+context retain the attempt cap without a time check; malformed non-null contexts
+fail closed. Admission does not guarantee a wall-clock bound on blocking calls.
+See [ADR-0011](adr/adr-0011-writer-cold-database-budget.md).
 Authentication may cause one credential refresh/reconnect within an open attempt;
 other errors do not trigger secret retrieval. The process credential cache expires
 after five minutes and holds at most eight secrets; it never keeps a failed load.
@@ -116,6 +124,11 @@ inserted, already-existing, rejected and failed for each Writer batch. Fetch
 `failed` is a job outcome, not an item count; `published` counts successful send
 responses before any failure. Database/AWS exception diagnostics, content bodies
 and credentials are omitted. Duplicate successes are distinct from failed writes.
+Writer failures additionally log a fixed stage and category and a validated
+SQLSTATE where available, never exception text. `connect` covers credential
+retrieval as well as the database connection; it does not identify an Aurora
+resume. A persistence ValueError is retried; only message validation ValueError
+is acknowledged as malformed.
 
 `EnableBackgroundProcessing` defaults false and disables Source Dispatch, embedding
 refresh and both queue mappings. Embedding also requires its separate opt-in.

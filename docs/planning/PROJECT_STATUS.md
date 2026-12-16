@@ -1,9 +1,107 @@
 # Project status
 
-Last updated: **2026-12-07, America/Los_Angeles**. This snapshot separates
+Last updated: **2026-12-16, America/Los_Angeles**. This snapshot separates
 repository evidence, user-reported deployment and outstanding validation.
 Read [decisions](DECISIONS.md) and [backlog](../features/backlog.md) next;
 document precedence remains in [AGENTS.md](../../AGENTS.md).
+
+## Cost acceptance update — 2026-12-09
+
+### Writer live acceptance preparation — 2026-12-16
+
+User requested a bounded live acceptance plan; the
+[runbook](../features/writer-cold-start/live-acceptance.md) describes a single
+fixture through the real Writer mapping, a timed disable/recovery procedure,
+idle and cost evidence, and the conditions under which redelivery is inconclusive.
+Writer changes remain local and uncommitted at baseline `754250e`; deployment,
+test execution, numeric spend ceiling and actual redelivery are not established.
+No AWS CLI, deployment, trigger changes or runtime tests were performed by Codex.
+
+### Proposed Writer slice — 2026-12-16
+
+Implementation update: the user authorized implementation. Writer now uses
+20-second connection attempts with 35/10-second admission checks, including
+authentication refresh, and safe fixed diagnostics; see
+[ADR-0011](../adr/adr-0011-writer-cold-database-budget.md). Full backend unittest
+discovery ran 313 tests successfully with eight PostgreSQL-dependent skips on the local
+working tree. No deployment, live invocation or reactivation occurred. Cold
+wake recovery, automatic redelivery and actual costs remain unverified.
+
+User requested preparation of a focused cold-database handling and safe
+diagnostics slice. Draft [spec](../features/writer-cold-start/spec.md) and
+[test plan](../features/writer-cold-start/test-plan.md) propose a bounded
+connection opportunity, per-record SQS retry and safe stage/category logging.
+The 20-second connection timeout and 35/10-second admission thresholds are
+proposals, subject to driver and authentication-refresh budget verification.
+Baseline `754250e`; no implementation, new test run, deployment or AWS operation.
+ADR-0010's explicit five-second connection policy needs a superseding ADR if
+adopted. Live wake latency and automatic redelivery remain unverified.
+
+### Writer failure investigation — 2026-12-15
+
+Update December 16: user-run CloudWatch data shows capacity zero at 06:35–06:43
+Pacific and rising in the 06:44 minute; Writer failed at 06:44:51. A Writer-role
+secret-read event at 06:44:46 showed no error code. The log query returned no
+events, and connection metrics were missing through 06:45. Timing supports a
+cold-resume/connect-timeout hypothesis, not a confirmed exception or cause.
+See the [investigation](../features/aws-cost-controls/writer-failure-investigation.md).
+
+Local review found that Writer suppresses exception details and uses a five-second
+connection timeout; the 2026-12-10 failure cannot currently be attributed to
+Aurora resume or any other cause. The later retry reused the local evidence
+filename, so the original failure log was overwritten; conversation retains its
+request ID and summary. The [investigation](../features/aws-cost-controls/writer-failure-investigation.md)
+provides read-only user-run CloudWatch/CloudTrail checks. No AWS operation,
+runtime change, test invocation, reactivation, commit or deployment occurred.
+
+### Controlled ingestion results — 2026-12-11
+
+User-run Fetch passes published 2, 0, 1, 0 items and suppressed 0, 2, 2, 3;
+all three fixture items were observed and inserted. An initial expired SSO
+presigned URL and one Writer persistence failure occurred; Writer succeeded on
+retry, with the original failure cause unconfirmed. Queue was empty after the
+second initial Writer success and in the final user-returned queue counts. The
+state-check helper completed without a reported trigger error; actual final
+schedule and mapping state outputs were not separately supplied. The user
+archived the fixture source and all three items, and removed the fixture object.
+On December 15 the user confirmed all idle metrics returned zero after cleanup;
+the exact interval was not supplied. User-returned Aurora capacity was zero
+throughout 11:19–11:38 Pacific on December 11 after the test. The batch was split
+into single-message manual Writer invocations, so it does not exercise connection
+reuse within a multi-item batch. Secret-read evidence is still pending.
+
+At local main `754250e`, user reports both schedules and both mappings disabled,
+Aurora capacity rows zero before use and again after exercising NRT. This closes
+the previously pending user-run pause/API/return-to-idle checks for that observed
+window; Codex did not independently inspect AWS. User-reported daily cost fell
+from $3.71 on December 2 to $0.26 on December 3, with a roughly $19 projected
+bill versus $70+. This supports containment; forecast and remaining daily usage
+are not a finalized bill or evidence of active ingestion efficiency.
+
+Prepared the [controlled ingestion runbook](../features/aws-cost-controls/controlled-ingestion-acceptance.md)
+at the user's request. It keeps all automatic triggers disabled and uses manual
+Fetch/Writer invocations for one owned fixture source. The user executed the
+test as recorded above; per-batch connection measurement remains open. No
+deployment, AWS CLI operation, commit or push was performed by Codex.
+Existing uncommitted status edits are preserved; six worktrees remain registered.
+This update supersedes older pending pause/API/idle assertions below.
+
+## Deployment update — 2026-12-08
+
+The user reports that cost controls, Source Dispatch resume handling and truthful
+recommendation time explanations are implemented and deployed. Local `main` and
+stored `origin/main` point to `754250e6eccf68e8e73ae538f3bc37bae8fed32f`;
+the checkout was clean when inspected. Local history includes cost controls
+(`2dd8170`), Source Dispatch (`1b79ff1`) and time explanations (`754250e`).
+This supersedes earlier claims below and in the backlog that the latter two
+slices are uncommitted or awaiting deployment.
+
+Deployment is user-reported; the environment and deployed SHA for the follow-up
+slices were not independently checked. Live Aurora recovery and queue delivery,
+explanation and persisted-event agreement, post-deployment pause and idle
+behavior, and actual savings remain unverified. No tests or AWS operations were
+run for this update. Six worktrees were registered on inspection; ownership and
+cleanup remain separate decisions.
 
 ## Current integration and acceptance — 2026-12-07
 

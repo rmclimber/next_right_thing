@@ -83,7 +83,7 @@ _database_config = database_config
 _database_credentials = database_credentials
 
 
-def connect(*, connect_timeout=30, statement_timeout_ms=None):
+def connect(*, connect_timeout=30, statement_timeout_ms=None, before_connect=None):
     if type(connect_timeout) is not int or connect_timeout <= 0:
         raise ValueError("connect_timeout must be a positive integer")
     options = {}
@@ -94,7 +94,11 @@ def connect(*, connect_timeout=30, statement_timeout_ms=None):
     config = database_config()
     psycopg = import_module("psycopg")
     for attempt in range(2):
+        if before_connect is not None:
+            before_connect()
         credentials = database_credentials(config["secret_arn"])
+        if before_connect is not None:
+            before_connect()
         try:
             return psycopg.connect(
                 host=config["host"], port=config["port"], dbname=config["dbname"],

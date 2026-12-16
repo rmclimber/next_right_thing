@@ -96,6 +96,10 @@ class ContentSourceOwnershipError(ValueError):
     """Raised when a Content Source is not owned by the message user."""
 
 
+class WriterBudgetExceeded(RuntimeError):
+    """A Writer operation cannot be admitted within its remaining budget."""
+
+
 @dataclass(frozen=True)
 class NewContentItem:
     user_id: str
@@ -115,6 +119,18 @@ class ContentItemRepository:
         self._batch_active = False
         self._connection = None
         self._connection_attempts = 0
+        self.remaining_time = None
+        self.failure_stage = "unknown"
+
+    def _require_time(self, milliseconds):
+        if self.remaining_time is not None:
+            try:
+                remaining = self.remaining_time()
+                if isinstance(remaining, bool) or not isinstance(remaining, (int, float)) or not remaining >= milliseconds:
+                    raise WriterBudgetExceeded()
+            except Exception as error:
+                self.failure_stage = "budget"
+                raise WriterBudgetExceeded() from error
 
     @contextmanager
     def batch(self):
@@ -145,8 +161,12 @@ class ContentItemRepository:
         if self._connection is None:
             if self._connection_attempts >= 2:
                 raise RuntimeError("Writer batch connection budget exhausted")
+            self._require_time(35000)
             self._connection_attempts += 1
-            self._connection = connect(connect_timeout=5, statement_timeout_ms=5000)
+            self.failure_stage = "connect"
+            self._connection = connect(connect_timeout=20, statement_timeout_ms=5000,
+                                       before_connect=lambda: self._require_time(35000))
+        self._require_time(10000)
         return self._connection
 
     def create(self, item: NewContentItem) -> bool:
@@ -155,6 +175,7 @@ class ContentItemRepository:
         connection = self._write_connection()
 
         try:
+            self.failure_stage = "statement"
             with connection.cursor() as cursor:
                 cursor.execute(
                     INSERT_CONTENT_ITEM_SQL,
@@ -176,6 +197,7 @@ class ContentItemRepository:
                     ),
                 )
                 source_owned, inserted = cursor.fetchone()
+            self.failure_stage = "commit"
             connection.commit()
 
             if not source_owned:

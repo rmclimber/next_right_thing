@@ -1,14 +1,18 @@
 import json
 import logging
+import re
 from datetime import datetime
 from urllib.parse import urlparse
 from uuid import UUID
+
+from psycopg import InterfaceError, OperationalError, DatabaseError
 
 from nrt_backend.content_items.repository import (
     CONTENT_TYPES,
     ContentItemRepository,
     ContentSourceOwnershipError,
     NewContentItem,
+    WriterBudgetExceeded,
 )
 
 
@@ -32,21 +36,48 @@ def handler(event, context):
     batch_item_failures = []
     counts = dict(inserted=0, already_existing=0, rejected=0, failed=0)
     repository = ContentItemRepository()
+    # None is reserved for local/direct callers; malformed Lambda contexts fail closed.
+    if context is not None:
+        repository.remaining_time = getattr(context, "get_remaining_time_in_millis", None)
+        if not callable(repository.remaining_time):
+            repository.remaining_time = lambda: 0
+    budget_exhausted = False
     with repository.batch():
         for record in event.get("Records", []):
             message_id = record.get("messageId", "unknown")
+            if budget_exhausted:
+                counts["failed"] += 1
+                batch_item_failures.append({"itemIdentifier": message_id})
+                continue
+            repository.failure_stage = "unknown"
             try:
                 item = _content_item_from_record(record)
-                inserted = repository.create(item)
-                counts["inserted" if inserted else "already_existing"] += 1
-            except (ValueError, ContentSourceOwnershipError):
+            except ValueError:
                 # Permanent errors are deliberately acknowledged. There is no DLQ yet.
                 counts["rejected"] += 1
                 logger.warning("Content Item message rejected (%s)", message_id)
-            except Exception:
+                continue
+            try:
+                inserted = repository.create(item)
+                counts["inserted" if inserted else "already_existing"] += 1
+            except ContentSourceOwnershipError:
+                counts["rejected"] += 1
+                logger.warning("Content Item message rejected (%s)", message_id)
+            except WriterBudgetExceeded:
+                budget_exhausted = True
+                counts["failed"] += 1
+                logger.error("Content Item persistence failed stage=budget category=budget")
+                batch_item_failures.append({"itemIdentifier": message_id})
+            except Exception as error:
                 # Database diagnostics can include SQL parameters/content; omit exception text.
                 counts["failed"] += 1
-                logger.error("Content Item persistence failed (%s)", message_id)
+                stage = repository.failure_stage if repository.failure_stage in {"connect", "statement", "commit"} else "unknown"
+                state = getattr(error, "sqlstate", None)
+                state = state if isinstance(state, str) and re.fullmatch(r"[A-Z0-9]{5}", state) else "none"
+                category = "authentication" if state in {"28P01", "28000"} else (
+                    "connection" if state.startswith("08") or (state == "none" and isinstance(error, (InterfaceError, OperationalError))) else
+                    "database" if isinstance(error, DatabaseError) else "unknown")
+                logger.error("Content Item persistence failed stage=%s category=%s sqlstate=%s", stage, category, state)
                 batch_item_failures.append({"itemIdentifier": message_id})
     logger.info("Writer batch: inserted=%s already_existing=%s rejected=%s failed=%s",
                 counts["inserted"], counts["already_existing"], counts["rejected"], counts["failed"])

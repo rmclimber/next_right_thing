@@ -191,6 +191,8 @@ five minutes, refreshing once on authentication rejection. Writer reuses a
 connection within each batch, commits or rolls back each record independently,
 allows one replacement connection, and closes connections before return so warm
 workers do not hold Aurora awake. No connection pool or new service is added.
+Writer connection admission and safe failure diagnostics are described in
+[ADR-0011](adr/adr-0011-writer-cold-database-budget.md).
 
 Automatic embedding refresh is another targeted non-VPC Data API exception. A
 dedicated Lambda discovers users from existing Content Items and active Goals,

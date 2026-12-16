@@ -1,5 +1,38 @@
 # Planning decision log
 
+## Writer live acceptance preparation — 2026-12-16
+
+- User requested a bounded live acceptance plan. The
+  [runbook](../features/writer-cold-start/live-acceptance.md) requires a separately
+  approved development release and test window, a confirmed empty queue, one
+  dedicated message, a time-limited Writer mapping and verified shutdown.
+- A first-delivery success cannot prove automatic redelivery. Fault injection
+  is deferred to a separately designed and approved isolated test; an operator
+  must choose a numerical spend ceiling before the live window.
+
+## Writer cold database handling — 2026-12-16
+
+- User authorized implementation after reviewing the proposed slice. The local
+  implementation and timing limitations are in
+  [ADR-0011](../adr/adr-0011-writer-cold-database-budget.md). It supersedes
+  ADR-0010's Writer connection timeout; background activation and deployment
+  remain separate decisions. Full backend tests passed with eight DB skips.
+
+## Controlled ingestion acceptance preparation — 2026-12-09
+
+- User reports all four triggers disabled and Aurora returning to zero after
+  normal app use; daily billing reduction supports containment. See project status.
+- User requested preparation of exact acceptance commands, not cloud execution.
+  The [runbook](../features/aws-cost-controls/controlled-ingestion-acceptance.md)
+  keeps schedules/mappings disabled and manually steps one fixture through Fetch,
+  the existing normalized queue and Writer. It excludes Dispatch and automatic
+  event-source delivery; it does not authorize standing background activation.
+- Existing count logs suffice for duplicate/persistence acceptance. Secret reads
+  can be corroborated through Writer-role CloudTrail events; connection opens
+  are not exposed by current summaries and must not be claimed as measured.
+- Baseline `754250e`; runbook unexecuted. No architecture/runtime change,
+  dependency, commit, push or deployment is part of this preparation.
+
 ## Cost-first integration and evidence custody — 2026-12-07
 
 - Status: **Cost controls integrated; planning-only commit/PR authorized.** The
