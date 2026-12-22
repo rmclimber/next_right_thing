@@ -151,6 +151,25 @@ Current evidence and release boundaries are in [project status](../planning/PROJ
 
 ## Soon
 
+### Recommendation continuity, Goal priority and recurring activities
+
+- Status: ideas requested by the user on 2026-12-18; design and prioritization
+  remain open. These are separate candidate features, not implementation approval.
+- **In-progress Content Items:** let a user flag an item as in progress so it can
+  be recommended again immediately when enough time is available. Define how
+  this interacts with existing dispositions, repeat suppression and time fit.
+- **Goal priority:** let a user prioritize Goals so activities supporting a
+  higher-priority Goal are more likely to be recommended. Define priority controls,
+  how Goal relevance is established, and its effect on ranking and explanations;
+  consider the manual associations proposal below.
+- **Recurring activities:** support an activity such as “Do Math Problem” that
+  is usually recommended first when enough time is available, so a user can
+  chip away at a large project or skill. Define recurrence, time fit, how it
+  competes with other recommendations and its relationship to Actions and Goals.
+- Resolve these product and domain questions before implementation; preserve
+  truthful explanations and immutable Recommendation Event history. Review any
+  architectural changes and record an ADR as required.
+
 ### P2 — Manual Goal associations for Content Sources and Content Items
 
 - Status: proposed from user feedback on 2026-11-19; design required.

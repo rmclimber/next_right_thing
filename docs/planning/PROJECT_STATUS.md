@@ -1,9 +1,28 @@
 # Project status
 
-Last updated: **2026-12-16, America/Los_Angeles**. This snapshot separates
+Last updated: **2026-12-21, America/Los_Angeles**. This snapshot separates
 repository evidence, user-reported deployment and outstanding validation.
 Read [decisions](DECISIONS.md) and [backlog](../features/backlog.md) next;
 document precedence remains in [AGENTS.md](../../AGENTS.md).
+
+## Embedding runtime recovery — 2026-12-21
+
+- AWS reported resolving the account's embedding access issue. A user-run
+  regional Titan V2 invocation returned 256 dimensions in `us-west-2`.
+- The user confirmed the development Embedding Refresh Lambda was Active with
+  a 300-second timeout and a budget of 100 embeddings, and its schedule was
+  DISABLED. Two synchronous manual invocations generated 100 embeddings each
+  with zero subject failures. The second skipped the first 100 valid cached
+  embeddings, demonstrating live persistence and reuse through the Data API.
+  Both stopped at `embedding_budget` with `remaining_work=true` and the expected
+  `RefreshFailed` response. Reported durations were 63.4 and 62.7 seconds.
+  Request IDs: `ecbce78a-16ab-440b-bdc3-b273a4f435bd` and
+  `dfca443d-84c8-4f5a-8c2a-a4d60e05677c`.
+- This verifies bounded generation and cache reuse. Full corpus coverage,
+  semantic ranking quality, return to idle, and actual cost remain pending.
+  The bounded Writer acceptance remains independent and incomplete.
+  Local main was `ba749e9`; the deployed embedding artifact SHA was not checked.
+  No deployment, AWS CLI execution by Codex, or schedule activation occurred.
 
 ## Cost acceptance update — 2026-12-09
 

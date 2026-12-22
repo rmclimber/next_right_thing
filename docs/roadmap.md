@@ -24,3 +24,10 @@ Use app personally for a few weeks.
   fallback for feeds that provide only excerpts.
 - Let users bookmark specific Content Items so they can return to valuable
   material later.
+- Let users flag a Content Item as in progress so it can be recommended again
+  immediately when enough time is available.
+- Let users prioritize Goals, making activities that support higher-priority
+  Goals more likely to be recommended.
+- Support recurring activities such as “Do Math Problem” that are usually
+  recommended first when enough time is available, helping users make progress
+  on large projects or skills.
