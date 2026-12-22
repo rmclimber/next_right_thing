@@ -1,5 +1,15 @@
 # Planning decision log
 
+## Writer live acceptance outcome — 2026-12-22
+
+- User reports the deployed Writer successfully inserted one controlled message
+  after an idle database check, with the queue empty and all four triggers
+  disabled afterward. Item and source were archived and Aurora returned to zero.
+  Full evidence and limits are in [project status](PROJECT_STATUS.md).
+- The $1 ceiling is a planning target; settled test-window cost is not yet known.
+  First-delivery success does not establish automatic SQS redelivery. Any fault
+  injection or standing background activation remains a separate decision.
+
 ## Writer live acceptance preparation — 2026-12-16
 
 - User requested a bounded live acceptance plan. The

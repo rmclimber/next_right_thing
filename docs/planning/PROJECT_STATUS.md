@@ -1,9 +1,30 @@
 # Project status
 
-Last updated: **2026-12-21, America/Los_Angeles**. This snapshot separates
+Last updated: **2026-12-22, America/Los_Angeles**. This snapshot separates
 repository evidence, user-reported deployment and outstanding validation.
 Read [decisions](DECISIONS.md) and [backlog](../features/backlog.md) next;
 document precedence remains in [AGENTS.md](../../AGENTS.md).
+
+## Writer live acceptance — 2026-12-22
+
+User-run development acceptance: Writer code commit `ba749e9` was deployed
+successfully per the user; the Lambda code hash matched the commit-keyed artifact.
+Aurora capacity was zero before one controlled queue message was sent with the
+Writer mapping temporarily enabled. The reported Writer summary was `inserted=1`,
+`already_existing=0`, `rejected=0`, `failed=0`; final queue counts were zero.
+The user found and archived the item and source, confirmed subsequent idle
+capacity rows all zero, and reported all four triggers disabled. This demonstrates
+one successful first delivery after an observed idle period, not a universal wake
+guarantee. Codex did not execute AWS CLI or independently inspect the logs.
+
+Automatic SQS redelivery remains untested because the first delivery succeeded.
+The user chose a $1 planning ceiling; actual test-window cost remains unverified
+and delayed daily billing cannot isolate this individual test. The exact test
+window and independent capacity trend were not supplied. Local main at this
+documentation update is `2350bcf`, one commit ahead of stored `origin/main`;
+remote state was not fetched. This entry supersedes older pending Writer release,
+deployment and acceptance claims below. No reactivation, deployment or commit
+is authorized by this status update.
 
 ## Embedding runtime recovery — 2026-12-21
 
@@ -20,7 +41,8 @@ document precedence remains in [AGENTS.md](../../AGENTS.md).
   `dfca443d-84c8-4f5a-8c2a-a4d60e05677c`.
 - This verifies bounded generation and cache reuse. Full corpus coverage,
   semantic ranking quality, return to idle, and actual cost remain pending.
-  The bounded Writer acceptance remains independent and incomplete.
+  The bounded Writer acceptance is recorded separately above; automatic
+  redelivery and cost acceptance remain open.
   Local main was `ba749e9`; the deployed embedding artifact SHA was not checked.
   No deployment, AWS CLI execution by Codex, or schedule activation occurred.
 
